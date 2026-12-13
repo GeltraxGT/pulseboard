@@ -61,11 +61,58 @@
  */
 import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { deflateSync, gzipSync } from "node:zlib";
+import { brotliCompressSync, constants as zlibConstants, deflateSync, gzipSync } from "node:zlib";
 import { WebSocketServer, WebSocket } from "ws";
 import { PROTOCOL_VERSION, RestlessError, clone, deepEqual, diff, encodeBase64, parseClientFrame, } from "./protocol.js";
 export { RestlessError } from "./protocol.js";
 export { MemoryIdempotencyStore, MemoryPubSub, MemorySessionStore, createMemoryStores, } from "./stores.js";
+/**
+ * Pick a content encoding from `Accept-Encoding` (issue #28). Same
+ * semantics as @restless/edge's negotiateContentEncoding, duplicated
+ * because neither package depends on the other: q-values honoured,
+ * `*` covers unlisted codings, identity acceptable unless refused
+ * (`identity;q=0`, or `*;q=0` with no explicit identity entry), ties
+ * prefer br. No header -> identity. Null -> nothing acceptable (406).
+ */
+function negotiateContentEncoding(header) {
+    if (header === undefined)
+        return "identity";
+    const value = Array.isArray(header) ? header.join(",") : header;
+    const q = new Map();
+    for (const part of value.split(",")) {
+        const [rawName, ...params] = part.split(";");
+        const name = rawName.trim().toLowerCase();
+        if (!name)
+            continue;
+        let quality = 1;
+        for (const param of params) {
+            const eq = param.indexOf("=");
+            if (eq === -1)
+                continue;
+            if (param.slice(0, eq).trim().toLowerCase() === "q") {
+                const parsed = Number(param.slice(eq + 1).trim());
+                quality = Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : 0;
+            }
+        }
+        q.set(name, quality);
+    }
+    const qualityOf = (name) => {
+        const explicit = q.get(name);
+        if (explicit !== undefined)
+            return explicit;
+        const wildcard = q.get("*");
+        if (name === "identity")
+            return wildcard === 0 ? 0 : 1;
+        return wildcard ?? 0;
+    };
+    const compressed = ["br", "gzip"]
+        .map((name) => ({ name, quality: qualityOf(name) }))
+        .filter((c) => c.quality > 0)
+        .sort((a, b) => b.quality - a.quality);
+    if (compressed.length > 0)
+        return compressed[0].name;
+    return qualityOf("identity") > 0 ? "identity" : null;
+}
 /** Stable key for query+args (sorted object keys, JSON values only). */
 function variantKey(query, args) {
     const encode = (v) => {
@@ -929,8 +976,9 @@ export class RestlessServer {
      * attach() call this first in your own request handler (returns
      * false when the path is not the bootstrap path), or use
      * bootstrapHandler() / expressAdapter(), which route it for you.
-     * Responses are no-store (private, per-user data) and gzipped
-     * above the compression threshold when the client accepts it.
+     * Responses are no-store (private, per-user data) and compressed
+     * (br preferred over gzip, q-values honoured) above the
+     * compression threshold when the client accepts it.
      */
     async handleBootstrap(req, res) {
         let pathname;
@@ -957,19 +1005,39 @@ export class RestlessServer {
                 vary: "authorization, accept-encoding",
                 ...cors,
             };
-            const acceptEncoding = String(req.headers["accept-encoding"] ?? "");
+            const encoding = negotiateContentEncoding(req.headers["accept-encoding"]);
+            if (encoding === null && status === 200) {
+                // Client refused identity and everything we offer. Answer 406
+                // (identity body: there is no encoding it would accept).
+                const body406 = JSON.stringify({
+                    error: { code: "bad_request", message: "no acceptable content-encoding (offered: br, gzip, identity)" },
+                });
+                res.writeHead(406, { ...headers, "content-length": Buffer.byteLength(body406) });
+                res.end(body406);
+                return;
+            }
             if (status === 200 &&
-                /\bgzip\b/.test(acceptEncoding) &&
+                encoding !== null &&
+                encoding !== "identity" &&
                 Number.isFinite(this.compressionThresholdBytes) &&
+                this.compressionThresholdBytes >= 0 &&
                 Buffer.byteLength(text) >= this.compressionThresholdBytes) {
-                const gz = gzipSync(text);
-                if (gz.length < Buffer.byteLength(text)) {
-                    res.writeHead(status, { ...headers, "content-encoding": "gzip" });
-                    res.end(gz);
+                const compressed = encoding === "br"
+                    ? brotliCompressSync(text, {
+                        params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 },
+                    })
+                    : gzipSync(text, { level: 6 });
+                if (compressed.length < Buffer.byteLength(text)) {
+                    res.writeHead(status, {
+                        ...headers,
+                        "content-encoding": encoding,
+                        "content-length": compressed.length,
+                    });
+                    res.end(compressed);
                     return;
                 }
             }
-            res.writeHead(status, headers);
+            res.writeHead(status, { ...headers, "content-length": Buffer.byteLength(text) });
             res.end(text);
         };
         if (req.method === "OPTIONS") {

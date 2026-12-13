@@ -1,0 +1,67 @@
+{
+  "workload": "cold public load, 100-task lobby board, loopback, body bytes only (headers excluded)",
+  "beforeSocketColdLoad": {
+    "bodyBytes": 2617,
+    "medianLoopbackMs": 8,
+    "vsSocketCold": "0% smaller",
+    "modelledWireMs": {
+      "400kbps": 52.3,
+      "1.6Mbps": 13.1
+    },
+    "note": "welcome + full snapshot over a fresh stateful socket; uncacheable, paid per viewer"
+  },
+  "afterEdgeIdentity": {
+    "bodyBytes": 13057,
+    "medianLoopbackMs": 0.96,
+    "vsSocketCold": "-398.9% smaller",
+    "modelledWireMs": {
+      "400kbps": 261.1,
+      "1.6Mbps": 65.3
+    },
+    "firstHitMs": 40.77
+  },
+  "afterEdgeGzip": {
+    "bodyBytes": 1798,
+    "medianLoopbackMs": 0.63,
+    "vsSocketCold": "31.3% smaller",
+    "modelledWireMs": {
+      "400kbps": 36,
+      "1.6Mbps": 9
+    },
+    "firstHitMs": 1.72
+  },
+  "afterEdgeBr": {
+    "bodyBytes": 1431,
+    "medianLoopbackMs": 0.51,
+    "vsSocketCold": "45.3% smaller",
+    "modelledWireMs": {
+      "400kbps": 28.6,
+      "1.6Mbps": 7.2
+    },
+    "firstHitMs": 2.78
+  },
+  "afterEdgeCachedRevalidate304": {
+    "bodyBytes": 0,
+    "medianLoopbackMs": 0.4,
+    "vsSocketCold": "100% smaller",
+    "modelledWireMs": {
+      "400kbps": 0,
+      "1.6Mbps": 0
+    },
+    "status": 304,
+    "note": "repeat viewer revalidates the latest pointer; immutable /edge/<hash> chunks skip the origin entirely for a year"
+  },
+  "afterEdgeBootInteractiveColdLoad": {
+    "bodyBytes": 1889,
+    "medianLoopbackMs": 12.13,
+    "vsSocketCold": "27.8% smaller",
+    "modelledWireMs": {
+      "400kbps": 37.8,
+      "1.6Mbps": 9.4
+    },
+    "edgeBrBytes": 1431,
+    "socketCatchupBytes": 458,
+    "note": "br snapshot + socket welcome/diff catch-up to full board; snapshot half is shared-cacheable across viewers, socket half is not"
+  },
+  "notes": "Socket snapshots already use in-band zlib frame compression, so identity Edge bytes lose to the socket — compression + cacheability is what makes the CDN path win. modelledWireMs is arithmetic at labelled link rates, not measured WAN time. Edge snapshot is the public projection (no presence/note envelopes), so it is also smaller than the socket snapshot before compression."
+}

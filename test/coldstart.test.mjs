@@ -82,7 +82,10 @@ test("static wiring: skeleton, preloads, bootstrap, SW, synced cache keys", () =
   assert.ok(html.includes('rel="preload" href="/style.css" as="style"'));
 
   const app = read("../public/app.js");
-  assert.match(app, /bootstrap: true/, "HTTP bootstrap racing WS enabled");
+  // Integrated with issue #4: lobby boots from the CDN Edge snapshot,
+  // other rooms keep the HTTP bootstrap racing WS.
+  assert.match(app, /bootstrap: roomName !== "lobby"/, "HTTP bootstrap racing WS enabled (non-lobby)");
+  assert.match(app, /edgeBoot: roomName === "lobby"/, "Edge snapshot boot enabled (lobby)");
   assert.match(app, /serviceWorker\.register\("\/sw\.js"\)/, "SW registered");
 
   const sw = read("../public/sw.js");

@@ -9,8 +9,8 @@ class InspectingWS extends WebSocket {
     this.addEventListener("message", (e) => logFrame("in", e.data)); }
   send(data) { logFrame("out", data); super.send(data); }
 }
-function logFrame(dir, data) {
-  const bytes = new TextEncoder().encode(String(data)).length;
+function logFrame(dir, data, bytesOverride) {
+  const bytes = bytesOverride ?? new TextEncoder().encode(String(data)).length;
   frames++; dir === "in" ? bytesIn += bytes : bytesOut += bytes;
   let type = "?", seq = "";
   try { const f = JSON.parse(data); type = f.type || "?"; seq = f.seq ?? f.rev ?? ""; } catch {}
@@ -67,12 +67,32 @@ function persistSnapshot() {
 let client;
 function connect() {
   client?.close();
+  const roomName = $("#room").value || "lobby";
   board = null; seededStale = false;
   void seedFromSnapshotCache();
   client = new RestlessClient(`ws://${location.host}/restless`, {
     token: $("#name").value || "anon", WebSocketImpl: InspectingWS,
+    // CDN-native cold load (issue #4): the public lobby boots from the
+    // Edge snapshot (cacheable, br/gzip, ETag-revalidated) and the
+    // socket only diff-catch-ups by seq. Other rooms are not public,
+    // so they keep the plain socket snapshot.
+    edgeBoot: roomName === "lobby" ? {
+      snapshotUrl: "/edge/latest/{query}?args={args}",
+      fetchImpl: async (url, opts) => {
+        const res = await fetch(url, opts);
+        // Inspector row with the real (decoded) snapshot size; wire
+        // bytes are smaller under br/gzip — see bench/cdn.mjs.
+        res.clone().text().then((text) => logFrame("in",
+          JSON.stringify({ type: "edge-boot", seq: res.headers.get("etag") || "" }),
+          new TextEncoder().encode(text).length)).catch(() => {});
+        return res;
+      },
+      onBootError: (e) => logFrame("in", JSON.stringify({ type: "edge-boot-error", message: String(e.message || e) })),
+    } : false,
     storage: localStorage, storageKey: "pulseboard.outbox",
-    bootstrap: true, // HTTP snapshot races WS; rev reconciliation in client
+    // Lobby cold-loads from the CDN Edge snapshot instead of the
+    // private bootstrap POST; other rooms keep bootstrap (issue #3).
+    bootstrap: roomName !== "lobby",
     onStatus: (s) => { const el = $("#status");
       el.textContent = s; el.className = "pill " + (s === "connected" ? "on" : "off"); },
   });
