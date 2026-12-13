@@ -1,2 +1,96 @@
-# pulseboard
-PulseBoard — live team board on Restless: diffs, offline queue, payload inspector, E2E encrypted notes
+# ⚡ PulseBoard
+
+Live team board built on [Restless](https://github.com/GeltraxGT/restless) —
+no REST, no cache, no polling. Rooms, tasks (create/move/assign),
+presence + activity feed, a **payload inspector** showing every frame's
+type/seq/bytes live, offline queue with kill/heal connection, and
+**E2E encrypted notes** the server cannot read.
+
+![PulseBoard](docs/screenshots/demo.png)
+![Kill/heal](docs/screenshots/pulseboard.gif)
+
+## Run it (two browsers = live sync)
+
+```bash
+git clone https://github.com/GeltraxGT/pulseboard
+cd pulseboard && npm install && npm start
+# http://localhost:4732 — open in two browsers, move a task in one
+```
+
+Restless is not on npm yet, so its built packages are vendored in
+`vendor/restless/` (from restless `abb25bb`, MIT, see that folder's
+README) — stated honestly, no fake registry dependency.
+
+## How it works
+
+```
+Browser A ─┐  live("board",{room}) subscribe ──▶ snapshot, then diffs only
+Browser B ─┤  call("task.move",{...}) action ──▶ server state ──▶ diff to all
+           │  offline? action queues in outbox, flushes on reconnect (idempotent)
+Server: one WebSocket per client, sequence numbers, resume replays missed diffs
+Notes:  browser encrypts (PBKDF2+AES-GCM) ──▶ server relays ciphertext ──▶ browsers decrypt
+```
+
+Frontend code is `client.live(...)` + `client.call(...)` — no fetch,
+no cache invalidation, no polling loop. REST endpoints
+(`/api/board`, `/api/action`) exist only as the benchmark baseline and
+curl debugging path.
+
+## Payload & efficiency (measured, `npm run bench`)
+
+100-task board (18,074 B snapshot), 5 readers, loopback —
+`bench/results.json`:
+
+| | Restless | REST polling 500 ms |
+|---|---:|---:|
+| Bytes / mutation / reader | **1,207 B** | 5,890 B |
+| Median update latency | 15 ms | 18 ms |
+| Idle bytes, 3 s, 5 readers | **0 B** | 506,072 B |
+| Reconnect after 5 missed | 15 ms replay | full refetch |
+
+Honest reading: diffs here are ~1.2 KB because every mutation also
+updates the activity feed — bigger than Restless's 145 B/mutation on
+its own bench. Polling latency looks close on loopback because polls
+are frequent; its structural cost is idle burn (half a megabyte in
+3 s doing nothing) and staleness on real networks — Restless 2G
+update 180 ms vs polling 3,563 ms in the
+[restless low-internet bench](https://github.com/GeltraxGT/restless/blob/main/bench/lownet-results.json).
+Payload inspector in the app shows real frames: a task move diff is
+a few hundred bytes vs an 18 KB board.
+
+## Advantages
+
+- Live by default: every browser current, no refresh, no polling
+- Offline writes queue and sync exactly once (idempotency keys)
+- Reconnect replays missed diffs, not the whole board
+- Zero idle bandwidth; small diffs suit low-internet links
+- E2E notes: server compromise doesn't leak note content
+- Inspector makes the wire visible — debugging by looking
+
+## Disadvantages
+
+- Stateful socket: not CDN-cacheable (Restless Edge covers public
+  snapshots), harder to curl than REST (debug CLI/endpoints help)
+- Cold start pays handshake + snapshot before diffs help
+- Single-process in-memory state in this pilot: restart loses board;
+  multi-node needs Restless stores + shared DB
+- Shared-passphrase E2E: no forward secrecy/per-user keys (see
+  [ENCRYPTION.md](ENCRYPTION.md))
+- Restless is v1, vendored, not npm-published yet
+
+## Encryption
+
+Layers: `wss://` TLS transport, auth/permissions, HMAC-signed Edge
+snapshots, and E2E notes via PBKDF2-SHA256 (210k) → AES-GCM-256 in
+the browser. Full design, metadata exposure and limits:
+[ENCRYPTION.md](ENCRYPTION.md). Not audited.
+
+## Tests
+
+```bash
+npm test   # crypto roundtrip/wrong-key/tamper + two-client sync,
+           # offline flush, server-never-sees-plaintext, REST baseline
+```
+
+CI: Node 20 + 22. Pages site explains the app; the live board needs
+the server (`npm start`).
