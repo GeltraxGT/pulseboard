@@ -110,3 +110,13 @@ npm test   # crypto roundtrip/wrong-key/tamper + two-client sync,
 
 CI: Node 20 + 22. Pages site explains the app; the live board needs
 the server (`npm start`).
+
+## Cold start
+
+HTTP bootstrap snapshot races the WS connect; a service worker caches
+the shell + last snapshot (stale-while-revalidate, offline shell);
+modulepreload hints + loading skeleton, so first paint is never blank.
+First visible board (30 tasks, userspace-shaped links, median):
+2G 14,198 → 4,956 ms, 3G 2,559 → 994 ms; wire 74,905 → 24,602 B.
+Repeat visits seed from the cached snapshot. `npm run bench:coldstart`,
+numbers in `bench/coldstart-results.json` (limits stated there/in-file).

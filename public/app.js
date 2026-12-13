@@ -20,23 +20,73 @@ function logFrame(dir, data) {
   $("#totals").textContent = `frames ${frames} · in ${bytesIn} B · out ${bytesOut} B`;
 }
 
+// Cold start (issue #3): service worker caches the shell + last board
+// snapshot (stale-while-revalidate, see sw.js); HTTP bootstrap races
+// the WS connect so the first snapshot renders without waiting for the
+// socket handshake. Piggyback hello is already the client default.
+// Keep SNAPSHOT_CACHE / snapshotKey in sync with sw.js.
+const SNAPSHOT_CACHE = "pulseboard-snapshot-v1";
+const snapshotKey = (r) => `/__snapshot/board?room=${encodeURIComponent(r || "lobby")}`;
+if ("serviceWorker" in navigator)
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+let seededStale = false;
+async function seedFromSnapshotCache() {
+  // Repeat visit: render the last snapshot instantly (marked stale);
+  // bootstrap/WS data reconciles over it. First visit: no cache, the
+  // skeleton in index.html covers the wait.
+  try {
+    const cache = await caches.open(SNAPSHOT_CACHE);
+    const hit = await cache.match(snapshotKey(room()));
+    if (!hit || board) return;
+    const body = await hit.json();
+    const data = body?.snapshots?.[0]?.data;
+    if (data && !board) {
+      board = data; seededStale = true; render();
+      const el = $("#status");
+      el.textContent = "cached snapshot — reconnecting…"; el.className = "pill stale";
+    }
+  } catch { /* cache unavailable (private mode etc.): skeleton path */ }
+}
+let persistTimer = null;
+function persistSnapshot() {
+  // Keep the cached snapshot fresh from live data too, not only from
+  // bootstrap responses the SW intercepts. Throttled; best-effort.
+  if (persistTimer || !("caches" in window)) return;
+  persistTimer = setTimeout(async () => {
+    persistTimer = null;
+    try {
+      const cache = await caches.open(SNAPSHOT_CACHE);
+      await cache.put(snapshotKey(room()), new Response(JSON.stringify(
+        { type: "bootstrap", snapshots: [{ query: "board", data: board }] }),
+        { headers: { "content-type": "application/json" } }));
+    } catch { /* best-effort */ }
+  }, 500);
+}
+
 let client;
 function connect() {
   client?.close();
+  board = null; seededStale = false;
+  void seedFromSnapshotCache();
   client = new RestlessClient(`ws://${location.host}/restless`, {
     token: $("#name").value || "anon", WebSocketImpl: InspectingWS,
     storage: localStorage, storageKey: "pulseboard.outbox",
+    bootstrap: true, // HTTP snapshot races WS; rev reconciliation in client
     onStatus: (s) => { const el = $("#status");
       el.textContent = s; el.className = "pill " + (s === "connected" ? "on" : "off"); },
   });
-  client.live("board", { room: $("#room").value || "lobby" }, (data) => { board = data; render(); });
+  client.live("board", { room: $("#room").value || "lobby" }, (data) => {
+    board = data; seededStale = false; render(); persistSnapshot(); });
   client.connect().then(() => client.call("presence.join", { room: $("#room").value }).catch(() => {}));
 }
 setInterval(() => { if (client) $("#queue").textContent = `offline queue: ${client.outboxSize}`; }, 400);
 
 function render() {
   if (!board) return;
-  $("#cols").innerHTML = ["todo", "doing", "done"].map((col) => `
+  const cols = $("#cols");
+  cols.classList.remove("skeleton"); cols.removeAttribute("aria-busy");
+  cols.innerHTML = ["todo", "doing", "done"].map((col) => `
     <div class="col"><h4>${col}</h4>${board.tasks.filter((t) => t.column === col).map((t) => `
       <div class="card">${escapeHtml(t.title)}<small>${escapeHtml(t.assignee || "unassigned")}</small>
       ${["todo", "doing", "done"].filter((c) => c !== col).map((c) =>

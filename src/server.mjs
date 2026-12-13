@@ -1,5 +1,6 @@
 // PulseBoard server: Restless live board + REST baseline + static app.
 import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -131,6 +132,10 @@ export function createPulseBoard(opts = {}) {
   const http = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     try {
+      // Cold start (issue #3): HTTP snapshot bootstrap racing the WS
+      // connect. attach() only handles the upgrade, so the bootstrap
+      // POST must be routed here first (it returns false off-path).
+      if (await restless.handleBootstrap(req, res)) return;
       // REST baseline (bench comparison + curl debugging)
       if (url.pathname === "/api/board") {
         const body = JSON.stringify(room(url.searchParams.get("room") || "lobby"));
@@ -152,7 +157,22 @@ export function createPulseBoard(opts = {}) {
       rel = normalize(rel);
       if (rel.startsWith("..")) { res.writeHead(403); return res.end(); }
       const data = await readFile(join(root, rel));
-      res.writeHead(200, { "content-type": MIME[extname(rel)] || "application/octet-stream" });
+      // Cold start: gzip text shell assets (client.js+protocol.js are
+      // ~62 KB raw) and let caches/SW revalidate instead of refetching.
+      // HTML and the service worker itself are always revalidated.
+      const type = MIME[extname(rel)] || "application/octet-stream";
+      const headers = { "content-type": type, vary: "accept-encoding",
+        "cache-control": rel.endsWith(".html") || rel.endsWith("sw.js")
+          ? "no-cache" : "public, max-age=300, stale-while-revalidate=86400" };
+      if (data.length > 1024 && /text|javascript|json/.test(type)
+          && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) {
+        const gz = gzipSync(data);
+        if (gz.length < data.length) {
+          res.writeHead(200, { ...headers, "content-encoding": "gzip" });
+          return res.end(gz);
+        }
+      }
+      res.writeHead(200, headers);
       res.end(data);
     } catch (e) { res.writeHead(e.code === "ENOENT" ? 404 : 400); res.end(String(e.message || e)); }
   });

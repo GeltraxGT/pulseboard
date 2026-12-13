@@ -13,3 +13,8 @@ button{cursor:pointer;background:#2563eb;border-color:#2563eb}button:hover{backg
 ul{padding-left:18px;font-size:13px}.hint{font-size:12px;opacity:.75}.err{color:#f87171;font-size:13px}
 table{width:100%;font-size:12px;border-collapse:collapse}td,th{padding:3px 5px;border-bottom:1px solid #24304d;text-align:left}
 form{display:flex;gap:7px;flex-wrap:wrap}form input{flex:1}
+/* Cold-start skeleton (issue #3); critical subset is inlined in index.html */
+.skel{height:52px;border-radius:8px;margin-bottom:8px;background:#24304d;opacity:.55;animation:skel 1.2s ease-in-out infinite alternate}
+@keyframes skel{from{opacity:.35}to{opacity:.7}}
+@media(prefers-reduced-motion:reduce){.skel{animation:none}}
+.pill.stale{background:#713f12}
