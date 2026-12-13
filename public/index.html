@@ -1,6 +1,23 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>"><link rel="icon" href="data:,"><title>PulseBoard — live board on Restless</title><link rel="stylesheet" href="/style.css"></head>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>"><link rel="icon" href="data:,"><title>PulseBoard — live board on Restless</title>
+<!-- Cold start (issue #3): preload the whole module graph so the browser
+     fetches it in parallel with app.js instead of discovering imports
+     one waterfall at a time. No preconnect: everything is same-origin,
+     so the HTML connection is already open. -->
+<link rel="preload" href="/style.css" as="style">
+<link rel="modulepreload" href="/app.js">
+<link rel="modulepreload" href="/vendor/restless/client.js">
+<link rel="modulepreload" href="/vendor/restless/protocol.js">
+<link rel="modulepreload" href="/src/crypto.mjs">
+<link rel="stylesheet" href="/style.css">
+<!-- Critical skeleton CSS inline: first paint is never a blank screen,
+     even before style.css lands. Full styles live in style.css. -->
+<style>body{background:#0f1420;color:#e8ecf4;font-family:system-ui,sans-serif;margin:0}
+.skeleton .col{background:#0f1420;border-radius:10px;padding:10px;min-height:160px}
+.skel{height:52px;border-radius:8px;margin-bottom:8px;background:#24304d;opacity:.55;animation:skel 1.2s ease-in-out infinite alternate}
+@keyframes skel{from{opacity:.35}to{opacity:.7}}
+@media(prefers-reduced-motion:reduce){.skel{animation:none}}</style></head>
 <body>
 <header><h1>⚡ PulseBoard</h1><span id="status" class="pill off">connecting…</span>
 <span id="queue" class="pill">offline queue: 0</span>
@@ -10,7 +27,13 @@
 <main>
 <section class="board">
  <form id="add"><input id="title" placeholder="New task…" required><input id="assignee" placeholder="Assignee" size="10"><button>Add task</button></form>
- <div class="cols" id="cols"></div>
+ <!-- Loading skeleton: replaced by render() on first board data
+      (cached snapshot seed, HTTP bootstrap, or WS snapshot). -->
+ <div class="cols skeleton" id="cols" aria-busy="true" aria-label="Loading board">
+  <div class="col"><h4>todo</h4><div class="skel"></div><div class="skel"></div></div>
+  <div class="col"><h4>doing</h4><div class="skel"></div><div class="skel"></div></div>
+  <div class="col"><h4>done</h4><div class="skel"></div></div>
+ </div>
  <h3>Activity</h3><ul id="activity"></ul>
 </section>
 <aside>

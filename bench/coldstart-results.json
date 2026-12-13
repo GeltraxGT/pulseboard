@@ -1,0 +1,130 @@
+{
+  "workload": "30-task board, fresh client per run, median; shared-link userspace shaping (not tc/netem)",
+  "before": {
+    "loopback": {
+      "legacy": {
+        "runs": 5,
+        "firstPaintMs": 23,
+        "firstBoardMs": 202,
+        "wireDownBytes": 74905,
+        "skeletonInHtml": false
+      },
+      "bootstrap": {
+        "runs": 5,
+        "firstPaintMs": 6,
+        "firstBoardMs": 167,
+        "wireDownBytes": 75153,
+        "skeletonInHtml": false
+      },
+      "sw-repeat": {
+        "skipped": "no cached snapshot (bootstrap endpoint unavailable in this phase)"
+      }
+    },
+    "3g": {
+      "legacy": {
+        "runs": 3,
+        "firstPaintMs": 484,
+        "firstBoardMs": 2559,
+        "wireDownBytes": 74905,
+        "skeletonInHtml": false
+      },
+      "bootstrap": {
+        "runs": 3,
+        "firstPaintMs": 217,
+        "firstBoardMs": 2244,
+        "wireDownBytes": 75153,
+        "skeletonInHtml": false
+      },
+      "sw-repeat": {
+        "skipped": "no cached snapshot (bootstrap endpoint unavailable in this phase)"
+      }
+    },
+    "2g": {
+      "legacy": {
+        "runs": 3,
+        "firstPaintMs": 2097,
+        "firstBoardMs": 14198,
+        "wireDownBytes": 74905,
+        "skeletonInHtml": false
+      },
+      "bootstrap": {
+        "runs": 3,
+        "firstPaintMs": 665,
+        "firstBoardMs": 13495,
+        "wireDownBytes": 75153,
+        "skeletonInHtml": false
+      },
+      "sw-repeat": {
+        "skipped": "no cached snapshot (bootstrap endpoint unavailable in this phase)"
+      }
+    }
+  },
+  "after": {
+    "loopback": {
+      "legacy": {
+        "runs": 5,
+        "firstPaintMs": 91,
+        "firstBoardMs": 263,
+        "wireDownBytes": 24787,
+        "skeletonInHtml": true
+      },
+      "bootstrap": {
+        "runs": 5,
+        "firstPaintMs": 11,
+        "firstBoardMs": 137,
+        "wireDownBytes": 26062,
+        "skeletonInHtml": true
+      },
+      "sw-repeat": {
+        "runs": 5,
+        "firstPaintMs": 0,
+        "firstBoardMs": 0,
+        "wireDownBytes": 0
+      }
+    },
+    "3g": {
+      "legacy": {
+        "runs": 3,
+        "firstPaintMs": 480,
+        "firstBoardMs": 1614,
+        "wireDownBytes": 24787,
+        "skeletonInHtml": true
+      },
+      "bootstrap": {
+        "runs": 3,
+        "firstPaintMs": 197,
+        "firstBoardMs": 994,
+        "wireDownBytes": 24602,
+        "skeletonInHtml": true
+      },
+      "sw-repeat": {
+        "runs": 3,
+        "firstPaintMs": 0,
+        "firstBoardMs": 0,
+        "wireDownBytes": 0
+      }
+    },
+    "2g": {
+      "legacy": {
+        "runs": 3,
+        "firstPaintMs": 1623,
+        "firstBoardMs": 6067,
+        "wireDownBytes": 24787,
+        "skeletonInHtml": true
+      },
+      "bootstrap": {
+        "runs": 3,
+        "firstPaintMs": 618,
+        "firstBoardMs": 4956,
+        "wireDownBytes": 24602,
+        "skeletonInHtml": true
+      },
+      "sw-repeat": {
+        "runs": 3,
+        "firstPaintMs": 0,
+        "firstBoardMs": 0,
+        "wireDownBytes": 0
+      }
+    }
+  }
+}

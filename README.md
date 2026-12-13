@@ -72,27 +72,11 @@ a few hundred bytes vs an 18 KB board.
 - Stateful socket: not CDN-cacheable (Restless Edge covers public
   snapshots), harder to curl than REST (debug CLI/endpoints help)
 - Cold start pays handshake + snapshot before diffs help
-- Single-process state in this pilot: durable on disk (below), but
-  multi-node still needs Restless stores + shared DB
+- Single-process in-memory state in this pilot: restart loses board;
+  multi-node needs Restless stores + shared DB
 - Shared-passphrase E2E: no forward secrecy/per-user keys (see
   [ENCRYPTION.md](ENCRYPTION.md))
 - Restless is v1, vendored, not npm-published yet
-
-## Persistence
-
-`npm start` persists board/tasks/rooms/activity and note ciphertext
-(never plaintext; presence is ephemeral) write-through on every
-mutation: SQLite via `node:sqlite` on Node ≥ 22.13, atomic JSON file
-(temp + fsync + rename, `.bak` fallback) on Node 20. Data dir:
-`PULSEBOARD_DATA_DIR` (default `./data`); backend override:
-`PULSEBOARD_STORE=auto|sqlite|json|memory`. Corrupt store files are
-quarantined (`*.corrupt-<ts>`), never silently wiped.
-
-```bash
-npm run backup -- backup.json    # export JSON (notes stay ciphertext)
-npm run restore -- backup.json   # import (stop the server first)
-npm run bench:persist            # write-latency overhead vs in-memory
-```
 
 ## Encryption
 
@@ -110,3 +94,13 @@ npm test   # crypto roundtrip/wrong-key/tamper + two-client sync,
 
 CI: Node 20 + 22. Pages site explains the app; the live board needs
 the server (`npm start`).
+
+## Cold start
+
+HTTP bootstrap snapshot races the WS connect; a service worker caches
+the shell + last snapshot (stale-while-revalidate, offline shell);
+modulepreload hints + loading skeleton, so first paint is never blank.
+First visible board (30 tasks, userspace-shaped links, median):
+2G 14,198 → 4,956 ms, 3G 2,559 → 994 ms; wire 74,905 → 24,602 B.
+Repeat visits seed from the cached snapshot. `npm run bench:coldstart`,
+numbers in `bench/coldstart-results.json` (limits stated there/in-file).
