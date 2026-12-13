@@ -1,6 +1,6 @@
 # Dependencies: how PulseBoard gets Restless
 
-Restless (`@geltraxgt/restless-{protocol,client,server}`) is **not on
+Restless (`@geltraxgt/restless-{protocol,client,server,edge}`) is **not on
 npm yet** — publishing is prepared in GeltraxGT/restless (release
 workflow + RELEASING.md) but blocked on the owner creating the npm
 `geltraxgt` org and an `NPM_TOKEN` secret (GeltraxGT/restless#29).
@@ -9,7 +9,7 @@ options honestly, including the ones that don't work yet.
 
 ## Current: vendored build (`vendor/restless/`)
 
-`vendor/restless/{protocol,client,server,stores}.js` are the built
+`vendor/restless/{protocol,client,server,stores,edge}.js` are the built
 files from GeltraxGT/restless, protocol import rewritten to
 `./protocol.js`, MIT LICENSE alongside, source commit stamped in
 `vendor/restless/README.md`. `ws` stays a normal registry dependency.
@@ -24,7 +24,7 @@ npm test
 ```
 
 `scripts/refresh-vendor.mjs` installs/builds the checkout if needed,
-copies the four files, rewrites the one import specifier, refuses to
+copies the five files, rewrites the one import specifier, refuses to
 vendor if a scoped specifier survives, and re-stamps the README.
 `--dry-run` writes nothing and reports per-file change + hashes;
 `--no-build` copies the existing `dist/` as-is. Without `--from` it

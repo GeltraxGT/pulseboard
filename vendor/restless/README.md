@@ -1,11 +1,14 @@
 # Vendored Restless
 
-Built JavaScript of `@restless/protocol`, `@restless/client`,
-`@restless/server` and `@restless/edge` copied from
-https://github.com/GeltraxGT/restless (`server.js`/`edge.js` at `8aade5b`, restless PR #30;
-the rest at `abb25bb`),
-with `@restless/protocol` imports rewritten to `./protocol.js`. Restless is not published to npm yet, so PulseBoard
-vendors it honestly instead of faking a registry dependency. MIT,
-see LICENSE in this folder. Refresh: build restless, copy
-`packages/{protocol,client,server,edge}/dist/src/index.js` (+ `stores.js`),
-rewrite the import specifier.
+Built JavaScript of `@geltraxgt/restless-protocol`,
+`@geltraxgt/restless-client` and `@geltraxgt/restless-server`
+(+ `stores.js`) copied from https://github.com/GeltraxGT/restless
+at commit `a9ae4c0`, with the protocol import specifier rewritten
+to `./protocol.js`. Restless is not published to npm yet
+(GeltraxGT/restless#29), so PulseBoard vendors it honestly instead of
+faking a registry dependency. MIT, see LICENSE in this folder.
+
+Refresh: `npm run refresh-vendor -- --from <restless-checkout>`
+(add `--dry-run` to preview). See docs/DEPENDENCIES.md for the
+file:/git alternatives and the post-publish switch to registry deps.
+Do not edit these files by hand.

@@ -2,7 +2,7 @@
 // Refresh vendor/restless/ from a local Restless checkout.
 //
 // Restless is not on npm yet (see GeltraxGT/restless#29), so PulseBoard
-// vendors the built JS of @geltraxgt/restless-{protocol,client,server}.
+// vendors the built JS of @geltraxgt/restless-{protocol,client,server,edge}.
 // This script automates what used to be a manual copy:
 //
 //   node scripts/refresh-vendor.mjs [--from <restless-checkout>] [--dry-run] [--no-build]
@@ -33,6 +33,7 @@ const FILES = [
   ['packages/client/dist/src/index.js', 'client.js'],
   ['packages/server/dist/src/index.js', 'server.js'],
   ['packages/server/dist/src/stores.js', 'stores.js'],
+  ['packages/edge/dist/src/index.js', 'edge.js'],
 ];
 
 const args = process.argv.slice(2);
