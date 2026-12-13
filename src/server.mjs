@@ -1,10 +1,12 @@
-// PulseBoard server: Restless live board + REST baseline + static app.
+// PulseBoard server: Restless live board + CDN-native public read path
+// (Edge auto-publish, issue #4) + REST baseline + static app.
 import { createServer } from "node:http";
+import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRestlessServer } from "../vendor/restless/server.js";
-import { openStore, resolveDataDir, toDocument } from "./store.mjs";
+import { createEdge, createEdgeAutoPublisher } from "../vendor/restless/edge.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const COLUMNS = ["todo", "doing", "done"];
@@ -25,51 +27,11 @@ export function makeState() {
   } } };
 }
 export const state = makeState();
-
-// --- Persistence (opt-in per process; see src/store.mjs) ---
-// `npm start` enables it (PULSEBOARD_DATA_DIR / PULSEBOARD_STORE env).
-// In-process use (tests, bench) stays in-memory unless createPulseBoard
-// or initPersistence is given a dataDir — so test runs never leak state
-// into each other or into ./data. Single-process pilot: one store.
-let store = null;
-let storeDir = null;
-export function persistenceInfo() {
-  return store ? { backend: store.backend, dataDir: storeDir, file: store.file }
-               : { backend: "memory", dataDir: null, file: null };
-}
-function persist() { if (store) store.save(toDocument(state, seq)); }
-export function initPersistence({ dataDir, kind, force = false } = {}) {
-  const dir = dataDir ?? resolveDataDir();
-  if (store && !force) {
-    if (dir === storeDir) return persistenceInfo();
-    throw new Error(`persistence already initialised at ${storeDir}; ` +
-      "single-process pilot supports one data dir per process");
-  }
-  store?.close();
-  store = openStore({ dataDir: dir, kind: kind ?? process.env.PULSEBOARD_STORE ?? "auto" });
-  storeDir = store ? dir : null;
-  if (store) {
-    const loaded = store.load();
-    if (loaded) {
-      state.rooms = loaded.rooms;
-      seq = Math.max(seq, loaded.seq);
-    } else {
-      persist(); // first run / recovered-from-quarantine: write the seed
-    }
-  }
-  return persistenceInfo();
-}
-
-const room = (name = "lobby") => {
-  if (!state.rooms[name]) {
-    state.rooms[name] = { name, tasks: [], activity: [], notes: [], presence: {} };
-    persist(); // a created room survives restart even before any action
-  }
-  return state.rooms[name];
-};
+const room = (name = "lobby") => (state.rooms[name] ??= {
+  name, tasks: [], activity: [], notes: [], presence: {} });
 const act = (r, text) => { r.activity.unshift({ id: id("a"), text, ts: Date.now() }); r.activity.length = Math.min(r.activity.length, 30); };
 
-function applyActionInner(name, args = {}, user = "anon") {
+export function applyAction(name, args = {}, user = "anon") {
   const r = room(args.room);
   switch (name) {
     case "task.create": {
@@ -100,30 +62,49 @@ function applyActionInner(name, args = {}, user = "anon") {
   }
 }
 
-export function applyAction(name, args = {}, user = "anon") {
-  if (!store) return applyActionInner(name, args, user);
-  // Write-through: persist before acknowledging. On any failure
-  // (validation or disk), roll memory back so it never diverges
-  // silently from what is on disk.
-  const snapshot = structuredClone(state.rooms);
-  const seqBefore = seq;
-  try {
-    const result = applyActionInner(name, args, user);
-    persist();
-    return result;
-  } catch (e) {
-    state.rooms = snapshot;
-    seq = seqBefore;
-    throw e;
-  }
+// The public projection published to the CDN edge (issue #4): same shape
+// as the live board so the client can boot-render it, minus what must
+// not be public — presence (who is online now), encrypted-note
+// envelopes (ciphertext stays inside the room), and "joined" activity.
+// The socket diff-catch-up after boot adds the full state back.
+export function publicBoard(r) {
+  return {
+    name: r.name,
+    tasks: structuredClone(r.tasks),
+    activity: structuredClone(r.activity.filter((a) => !a.text.endsWith(" joined"))),
+    notes: [],
+    presence: {},
+    public: true,
+  };
 }
+export const PUBLIC_ROOM = "lobby";
 
-export function createPulseBoard(opts = {}) {
-  if (opts.dataDir || opts.store) initPersistence({ dataDir: opts.dataDir, kind: opts.store });
+export function createPulseBoard() {
+  // Edge chunks are HMAC-signed; the secret never leaves the server.
+  // Default is per-boot random (chunks are in-memory anyway, so a
+  // restart already invalidates them); set PULSEBOARD_EDGE_SECRET to
+  // pin it across restarts / share it with a CDN origin verifier.
+  const edge = createEdge({
+    secret: process.env.PULSEBOARD_EDGE_SECRET || randomBytes(32).toString("hex"),
+  });
+  const edgeHandler = edge.handler();
   const restless = createRestlessServer({
     auth: (token) => (token ? { id: String(token).slice(0, 40) } : null),
+    edge: createEdgeAutoPublisher(edge),
   });
-  restless.live("board", (args) => structuredClone(room(args?.room)));
+  restless.live("board",
+    (args, ctx) => ctx.sessionId === "edge"
+      ? publicBoard(room(args?.room))
+      : structuredClone(room(args?.room)),
+    {
+      public: true,
+      publicArgs: [{ room: PUBLIC_ROOM }],
+      // Only the lobby is public. The edge evaluates with an anonymous
+      // ctx (sessionId "edge"); rejecting it here means no snapshot is
+      // ever published for other rooms, however active they are.
+      authorize: (ctx, args) =>
+        ctx.sessionId !== "edge" || (args?.room || PUBLIC_ROOM) === PUBLIC_ROOM,
+    });
   for (const name of ["task.create", "task.move", "task.assign", "note.add", "presence.join"])
     restless.action(name, (args, ctx) => applyAction(name, args, ctx.user?.id ?? "anon"));
 
@@ -131,6 +112,11 @@ export function createPulseBoard(opts = {}) {
   const http = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     try {
+      // CDN-native public read path: signed snapshot chunks.
+      // /edge/latest/board?args={"room":"lobby"} revalidates (ETag/304,
+      // br/gzip); /edge/<hash> is immutable + long-cached. A CDN can
+      // sit in front of both; the socket stays the write/live path.
+      if (url.pathname.startsWith("/edge/")) return edgeHandler(req, res);
       // REST baseline (bench comparison + curl debugging)
       if (url.pathname === "/api/board") {
         const body = JSON.stringify(room(url.searchParams.get("room") || "lobby"));
@@ -152,28 +138,25 @@ export function createPulseBoard(opts = {}) {
       rel = normalize(rel);
       if (rel.startsWith("..")) { res.writeHead(403); return res.end(); }
       const data = await readFile(join(root, rel));
-      res.writeHead(200, { "content-type": MIME[extname(rel)] || "application/octet-stream" });
-      res.end(data);
+      // Static shell is CDN-cacheable too: strong ETag + revalidate
+      // (filenames are unversioned, so no long max-age). Repeat loads
+      // are 304s instead of re-downloading the vendored client.
+      const etag = `"${createHash("sha256").update(data).digest("hex")}"`;
+      const headers = { "content-type": MIME[extname(rel)] || "application/octet-stream",
+        etag, "cache-control": "public, max-age=0, stale-while-revalidate=86400" };
+      if (req.headers["if-none-match"] === etag) { res.writeHead(304, headers); return res.end(); }
+      res.writeHead(200, { ...headers, "content-length": data.length });
+      res.end(req.method === "HEAD" ? undefined : data);
     } catch (e) { res.writeHead(e.code === "ENOENT" ? 404 : 400); res.end(String(e.message || e)); }
   });
   restless.attach(http, "/restless");
-  return { http, restless,
+  return { http, restless, edge,
     listen: (port = 4732) => new Promise((r) => http.listen(port, () => r(http.address().port))),
     close: () => new Promise((r) => { restless.close?.(); http.close(() => r()); }) };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const info = initPersistence();
   const app = createPulseBoard();
-  const port = await app.listen(
-    process.env.PORT !== undefined ? Number(process.env.PORT) : 4732);
+  const port = await app.listen(Number(process.env.PORT || 4732));
   console.log(`PulseBoard http://localhost:${port}  (open in two browsers)`);
-  console.log(info.backend === "memory"
-    ? "[pulseboard] persistence: memory only (PULSEBOARD_STORE=memory)"
-    : `[pulseboard] persistence: ${info.backend} at ${info.file}`);
-  for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, async () => {
-    await app.close();
-    store?.close(); // checkpoint WAL; every write was already fsynced
-    process.exit(0);
-  });
 }
