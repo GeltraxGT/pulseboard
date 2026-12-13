@@ -72,11 +72,27 @@ a few hundred bytes vs an 18 KB board.
 - Stateful socket: not CDN-cacheable (Restless Edge covers public
   snapshots), harder to curl than REST (debug CLI/endpoints help)
 - Cold start pays handshake + snapshot before diffs help
-- Single-process in-memory state in this pilot: restart loses board;
-  multi-node needs Restless stores + shared DB
+- Single-process state in this pilot: durable on disk (below), but
+  multi-node still needs Restless stores + shared DB
 - Shared-passphrase E2E: no forward secrecy/per-user keys (see
   [ENCRYPTION.md](ENCRYPTION.md))
 - Restless is v1, vendored, not npm-published yet
+
+## Persistence
+
+`npm start` persists board/tasks/rooms/activity and note ciphertext
+(never plaintext; presence is ephemeral) write-through on every
+mutation: SQLite via `node:sqlite` on Node ≥ 22.13, atomic JSON file
+(temp + fsync + rename, `.bak` fallback) on Node 20. Data dir:
+`PULSEBOARD_DATA_DIR` (default `./data`); backend override:
+`PULSEBOARD_STORE=auto|sqlite|json|memory`. Corrupt store files are
+quarantined (`*.corrupt-<ts>`), never silently wiped.
+
+```bash
+npm run backup -- backup.json    # export JSON (notes stay ciphertext)
+npm run restore -- backup.json   # import (stop the server first)
+npm run bench:persist            # write-latency overhead vs in-memory
+```
 
 ## Encryption
 
