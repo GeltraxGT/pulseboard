@@ -17,9 +17,12 @@ cd pulseboard && npm install && npm start
 # http://localhost:4732 — open in two browsers, move a task in one
 ```
 
-Restless is not on npm yet, so its built packages are vendored in
-`vendor/restless/` (from restless `abb25bb`, MIT, see that folder's
-README) — stated honestly, no fake registry dependency.
+Restless is publish-ready but not on npm yet (owner publish step:
+[restless#29](https://github.com/GeltraxGT/restless/issues/29)), so its
+built packages are vendored in `vendor/restless/` (from restless
+`a9ae4c0`, MIT, see that folder's README) — stated honestly, no fake
+registry dependency. Refresh with `npm run refresh-vendor`; options and
+the post-publish switch are in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
 
 ## How it works
 
@@ -67,16 +70,45 @@ a few hundred bytes vs an 18 KB board.
 - E2E notes: server compromise doesn't leak note content
 - Inspector makes the wire visible — debugging by looking
 
-## Disadvantages
+## Disadvantages — fixed, and what remains
 
-- Stateful socket: not CDN-cacheable (Restless Edge covers public
-  snapshots), harder to curl than REST (debug CLI/endpoints help)
-- Cold start pays handshake + snapshot before diffs help
-- Single-process state in this pilot: durable on disk (below), but
-  multi-node still needs Restless stores + shared DB
+Fixed since the first pilot (each with a test or a bench):
+
+- ✅ **CDN-cacheable public board.** The public projection (no presence,
+  no note envelopes) is served as a Restless Edge snapshot with
+  br/gzip negotiation: **1,431 B brotli** (1,798 B gzip) for a 100-task
+  lobby board, and a cached revalidate is **304 / 0 B**; immutable
+  `/edge/<hash>` chunks skip the origin. The interactive socket itself
+  is still not cacheable — that half is per-viewer by nature.
+  `npm run bench:cdn`, numbers in
+  [bench/cdn-results.json](bench/cdn-results.json).
+- ✅ **Cold start.** HTTP bootstrap races the socket, service worker
+  caches shell + last snapshot, skeleton first paint: first visible
+  board on 2G **14,198 → 4,956 ms** (3G 2,559 → 994 ms), wire
+  74,905 → 24,602 B. See [Cold start](#cold-start) below.
+- ✅ **Persistence across restart.** Write-through on every mutation —
+  SQLite (`node:sqlite`, Node ≥ 22.13) or atomic JSON with `.bak`
+  fallback (Node 20) — with kill-9 restart-recovery tests for both
+  backends, corrupt-store quarantine, and backup/restore. See
+  [Persistence](#persistence) below.
+- ✅ **npm-ready, vendored refresh automated.** Restless packages are
+  renamed `@geltraxgt/restless-*` and publish-ready (release workflow +
+  `RELEASING.md` in that repo); until the owner publish step
+  ([restless#29](https://github.com/GeltraxGT/restless/issues/29))
+  lands, PulseBoard vendors the build (currently restless `a9ae4c0`)
+  and refreshes it with one command, `npm run refresh-vendor`
+  (dry-run preview, source commit re-stamped). See
+  [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
+
+Still true, stated plainly:
+
+- Stateful socket is harder to curl than REST (debug CLI/endpoints help)
+- Single-process in this pilot: durable on disk, but multi-node still
+  needs Restless stores + a shared DB
 - Shared-passphrase E2E: no forward secrecy/per-user keys (see
   [ENCRYPTION.md](ENCRYPTION.md))
-- Restless is v1, vendored, not npm-published yet
+- Restless is v1 and not npm-published yet — the publish step above is
+  the owner's, not done until the packages are actually on the registry
 
 ## Persistence
 
@@ -104,8 +136,9 @@ the browser. Full design, metadata exposure and limits:
 ## Tests
 
 ```bash
-npm test   # crypto roundtrip/wrong-key/tamper + two-client sync,
-           # offline flush, server-never-sees-plaintext, REST baseline
+npm test   # 28 tests: crypto roundtrip/wrong-key/tamper, two-client
+           # sync, offline flush, server-never-sees-plaintext, REST
+           # baseline, persistence/restart, CDN headers, cold-start SW
 ```
 
 CI: Node 20 + 22. Pages site explains the app; the live board needs
