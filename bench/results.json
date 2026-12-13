@@ -1,0 +1,19 @@
+{
+  "workload": "100-task board, 5 readers, mutations = task.create, loopback",
+  "boardSnapshotBytes": 18074,
+  "restless": {
+    "bytesPerMutationPerReader": 1207,
+    "medianLatencyMs": 15,
+    "idleBytes3sAllReaders": 0,
+    "reconnectAfter5Missed": {
+      "ms": 15,
+      "bytesAllReaders": 6707
+    }
+  },
+  "restPolling500ms": {
+    "bytesPerMutationPerReader": 5890,
+    "medianLatencyMs": 18,
+    "idleBytes3sAllReaders": 506072
+  },
+  "notes": "Polling bytes/mutation depends on mutation rate vs poll interval; idle burn is the structural cost. Loopback latency; low-internet numbers in restless repo bench/lownet-results.json."
+}

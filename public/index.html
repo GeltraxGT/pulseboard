@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>"><link rel="icon" href="data:,"><title>PulseBoard — live board on Restless</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header><h1>⚡ PulseBoard</h1><span id="status" class="pill off">connecting…</span>
+<span id="queue" class="pill">offline queue: 0</span>
+<label>Name <input id="name" value="Geltrax" size="10"></label>
+<label>Room <input id="room" value="lobby" size="8"></label>
+<button id="kill">Kill connection</button></header>
+<main>
+<section class="board">
+ <form id="add"><input id="title" placeholder="New task…" required><input id="assignee" placeholder="Assignee" size="10"><button>Add task</button></form>
+ <div class="cols" id="cols"></div>
+ <h3>Activity</h3><ul id="activity"></ul>
+</section>
+<aside>
+ <section><h3>🔐 E2E encrypted notes</h3>
+  <p class="hint">Passphrase never leaves this browser. Server stores ciphertext only.</p>
+  <input id="pass" type="password" placeholder="Room passphrase">
+  <form id="note"><input id="notetext" placeholder="Secret note…"><button>Encrypt + post</button></form>
+  <button id="decrypt">Decrypt notes</button><p id="noteerr" class="err"></p><ul id="notes"></ul></section>
+ <section><h3>📦 Payload inspector</h3>
+  <p class="hint" id="totals">frames 0 · in 0 B · out 0 B</p>
+  <table><thead><tr><th>dir</th><th>type</th><th>seq</th><th>bytes</th></tr></thead><tbody id="frames"></tbody></table></section>
+</aside></main>
+<script type="module" src="/app.js"></script></body></html>

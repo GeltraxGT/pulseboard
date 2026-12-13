@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>"><title>PulseBoard — live board on Restless</title>
+<style>body{font-family:system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 18px;background:#0f1420;color:#e8ecf4;line-height:1.55}
+a{color:#60a5fa}img{max-width:100%;border-radius:12px}code{background:#24304d;padding:2px 6px;border-radius:5px}
+pre{background:#161e30;padding:14px;border-radius:10px;overflow:auto}table{border-collapse:collapse}td,th{border:1px solid #33415e;padding:6px 10px}</style></head>
+<body><h1>⚡ PulseBoard</h1>
+<p>Live team board on <a href="https://github.com/GeltraxGT/restless">Restless</a> — no REST, no cache, no polling.
+Rooms, tasks, presence, activity, payload inspector, offline queue, E2E encrypted notes.</p>
+<img src="docs/screenshots/demo.png" alt="PulseBoard live board with payload inspector and encrypted notes">
+<h2>Run the live app</h2>
+<pre>git clone https://github.com/GeltraxGT/pulseboard
+cd pulseboard &amp;&amp; npm install &amp;&amp; npm start
+# http://localhost:4732 — open in two browsers</pre>
+<p>This Pages site is static explanation + screenshots; the live board needs the server above.</p>
+<h2>Payload (measured)</h2>
+<table><tr><th></th><th>Restless</th><th>REST polling</th></tr>
+<tr><td>Bytes/mutation/reader</td><td>1,207 B</td><td>5,890 B</td></tr>
+<tr><td>Idle 3s, 5 readers</td><td>0 B</td><td>506,072 B</td></tr></table>
+<h2>Encryption</h2>
+<p>Notes: passphrase → PBKDF2-SHA256 (210k) → AES-GCM-256 in the browser; server relays ciphertext only.
+<a href="https://github.com/GeltraxGT/pulseboard/blob/main/ENCRYPTION.md">ENCRYPTION.md</a> — layers, metadata, limits.</p>
+<img src="docs/screenshots/pulseboard.gif" alt="Kill and heal connection">
+<p><a href="https://github.com/GeltraxGT/pulseboard">GitHub repo</a> · MIT</p>
+</body></html>
