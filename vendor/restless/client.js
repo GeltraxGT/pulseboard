@@ -1,5 +1,5 @@
 /**
- * @restless/client — live replica + offline outbox over one WebSocket.
+ * @geltraxgt/restless-client — live replica + offline outbox over one WebSocket.
  *
  *   const client = new RestlessClient("ws://localhost:8080/restless", { token });
  *   await client.connect();
@@ -12,7 +12,7 @@
  *
  * Behaviour:
  * - Each live() subscription keeps a local replica: snapshot first,
- *   then diffs applied via ./protocol.js. get() returns the
+ *   then diffs applied via @geltraxgt/restless-protocol. get() returns the
  *   current replica (undefined until the first snapshot).
  * - call() while disconnected queues in an offline outbox (memory,
  *   plus an optional localStorage-compatible `storage` adapter) and
@@ -1037,7 +1037,7 @@ export class RestlessClient {
 /* ------------------------------------------------------------------ */
 /* Edge chunk hash verification (fix 4)                                */
 /* ------------------------------------------------------------------ */
-/** Canonical JSON (sorted keys), matching @restless/edge. Local copy
+/** Canonical JSON (sorted keys), matching @geltraxgt/restless-edge. Local copy
  * so the client needs no dependency on the edge package. */
 function canonicalJSON(value) {
     if (value === null || typeof value !== "object") {

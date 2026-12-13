@@ -1,5 +1,5 @@
 /**
- * @restless/edge — public live queries as signed, content-addressed chunks.
+ * @geltraxgt/restless-edge — public live queries as signed, content-addressed chunks.
  *
  * A snapshot (or diff against an earlier snapshot) of a public query is
  * serialised as canonical JSON, addressed by its sha256 (the content-
@@ -26,7 +26,7 @@
  * pointer with revalidation cache headers (ETag + max-age=0 + SWR),
  * while the content-addressed chunk URL it points at stays immutable
  * and aggressively cacheable. `createEdgeAutoPublisher` adapts an edge
- * to the hook `@restless/server` calls on every public-query change,
+ * to the hook `@geltraxgt/restless-server` calls on every public-query change,
  * and advertises the snapshot URL template for the welcome frame.
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
