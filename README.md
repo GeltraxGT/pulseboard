@@ -1,6 +1,6 @@
 # ⚡ PulseBoard
 
-Live team board built on [Restless](https://github.com/GeltraxGT/restless) —
+Live team board built on the [Restless Protocol](https://github.com/GeltraxGT/restless) by GeltraxGT —
 no REST, no cache, no polling. Rooms, tasks (create/move/assign),
 presence + activity feed, a **payload inspector** showing every frame's
 type/seq/bytes live, offline queue with kill/heal connection, and
