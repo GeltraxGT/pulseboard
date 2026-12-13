@@ -1,10 +1,13 @@
-// PulseBoard server: Restless live board + REST baseline + static app.
+// PulseBoard server: Restless live board + CDN-native public read path
+// (Edge auto-publish, issue #4) + REST baseline + static app.
 import { createServer } from "node:http";
+import { createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRestlessServer } from "../vendor/restless/server.js";
+import { createEdge, createEdgeAutoPublisher } from "../vendor/restless/edge.js";
 import { openStore, resolveDataDir, toDocument } from "./store.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -101,6 +104,23 @@ function applyActionInner(name, args = {}, user = "anon") {
   }
 }
 
+// The public projection published to the CDN edge (issue #4): same shape
+// as the live board so the client can boot-render it, minus what must
+// not be public — presence (who is online now), encrypted-note
+// envelopes (ciphertext stays inside the room), and "joined" activity.
+// The socket diff-catch-up after boot adds the full state back.
+export function publicBoard(r) {
+  return {
+    name: r.name,
+    tasks: structuredClone(r.tasks),
+    activity: structuredClone(r.activity.filter((a) => !a.text.endsWith(" joined"))),
+    notes: [],
+    presence: {},
+    public: true,
+  };
+}
+export const PUBLIC_ROOM = "lobby";
+
 export function applyAction(name, args = {}, user = "anon") {
   if (!store) return applyActionInner(name, args, user);
   // Write-through: persist before acknowledging. On any failure
@@ -121,10 +141,31 @@ export function applyAction(name, args = {}, user = "anon") {
 
 export function createPulseBoard(opts = {}) {
   if (opts.dataDir || opts.store) initPersistence({ dataDir: opts.dataDir, kind: opts.store });
+  // Edge chunks are HMAC-signed; the secret never leaves the server.
+  // Default is per-boot random (chunks are in-memory anyway, so a
+  // restart already invalidates them); set PULSEBOARD_EDGE_SECRET to
+  // pin it across restarts / share it with a CDN origin verifier.
+  const edge = createEdge({
+    secret: process.env.PULSEBOARD_EDGE_SECRET || randomBytes(32).toString("hex"),
+  });
+  const edgeHandler = edge.handler();
   const restless = createRestlessServer({
     auth: (token) => (token ? { id: String(token).slice(0, 40) } : null),
+    edge: createEdgeAutoPublisher(edge),
   });
-  restless.live("board", (args) => structuredClone(room(args?.room)));
+  restless.live("board",
+    (args, ctx) => ctx.sessionId === "edge"
+      ? publicBoard(room(args?.room))
+      : structuredClone(room(args?.room)),
+    {
+      public: true,
+      publicArgs: [{ room: PUBLIC_ROOM }],
+      // Only the lobby is public. The edge evaluates with an anonymous
+      // ctx (sessionId "edge"); rejecting it here means no snapshot is
+      // ever published for other rooms, however active they are.
+      authorize: (ctx, args) =>
+        ctx.sessionId !== "edge" || (args?.room || PUBLIC_ROOM) === PUBLIC_ROOM,
+    });
   for (const name of ["task.create", "task.move", "task.assign", "note.add", "presence.join"])
     restless.action(name, (args, ctx) => applyAction(name, args, ctx.user?.id ?? "anon"));
 
@@ -132,6 +173,11 @@ export function createPulseBoard(opts = {}) {
   const http = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     try {
+      // CDN-native public read path: signed snapshot chunks.
+      // /edge/latest/board?args={"room":"lobby"} revalidates (ETag/304,
+      // br/gzip); /edge/<hash> is immutable + long-cached. A CDN can
+      // sit in front of both; the socket stays the write/live path.
+      if (url.pathname.startsWith("/edge/")) return edgeHandler(req, res);
       // Cold start (issue #3): HTTP snapshot bootstrap racing the WS
       // connect. attach() only handles the upgrade, so the bootstrap
       // POST must be routed here first (it returns false off-path).
@@ -157,27 +203,32 @@ export function createPulseBoard(opts = {}) {
       rel = normalize(rel);
       if (rel.startsWith("..")) { res.writeHead(403); return res.end(); }
       const data = await readFile(join(root, rel));
-      // Cold start: gzip text shell assets (client.js+protocol.js are
-      // ~62 KB raw) and let caches/SW revalidate instead of refetching.
-      // HTML and the service worker itself are always revalidated.
+      // Static shell: gzip text assets (issue #3) + strong ETag
+      // revalidation (issue #4), per-encoding so a shared cache never
+      // mixes gzip/identity under one validator. HTML and the service
+      // worker itself are always revalidated.
       const type = MIME[extname(rel)] || "application/octet-stream";
       const headers = { "content-type": type, vary: "accept-encoding",
         "cache-control": rel.endsWith(".html") || rel.endsWith("sw.js")
           ? "no-cache" : "public, max-age=300, stale-while-revalidate=86400" };
+      let body = data, encoding = null;
       if (data.length > 1024 && /text|javascript|json/.test(type)
           && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) {
         const gz = gzipSync(data);
-        if (gz.length < data.length) {
-          res.writeHead(200, { ...headers, "content-encoding": "gzip" });
-          return res.end(gz);
-        }
+        if (gz.length < data.length) { body = gz; encoding = "gzip"; }
       }
-      res.writeHead(200, headers);
-      res.end(data);
+      const hash = createHash("sha256").update(data).digest("hex");
+      headers.etag = encoding ? `"${hash}-${encoding}"` : `"${hash}"`;
+      if (encoding) headers["content-encoding"] = encoding;
+      if (req.headers["if-none-match"] === headers.etag) {
+        res.writeHead(304, headers); return res.end();
+      }
+      res.writeHead(200, { ...headers, "content-length": body.length });
+      res.end(req.method === "HEAD" ? undefined : body);
     } catch (e) { res.writeHead(e.code === "ENOENT" ? 404 : 400); res.end(String(e.message || e)); }
   });
   restless.attach(http, "/restless");
-  return { http, restless,
+  return { http, restless, edge,
     listen: (port = 4732) => new Promise((r) => http.listen(port, () => r(http.address().port))),
     close: () => new Promise((r) => { restless.close?.(); http.close(() => r()); }) };
 }
