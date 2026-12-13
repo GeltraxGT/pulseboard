@@ -1,0 +1,25 @@
+{
+  "workload": "task.assign x300, 100-task board, write-through + fsync per mutation",
+  "node": "v24.22.1",
+  "roomBytes": 12577,
+  "backends": [
+    {
+      "label": "memory",
+      "medianMs": 0.003,
+      "p95Ms": 0.006
+    },
+    {
+      "label": "json",
+      "medianMs": 0.39,
+      "p95Ms": 1.47,
+      "medianOverheadMs": 0.387
+    },
+    {
+      "label": "sqlite",
+      "medianMs": 0.361,
+      "p95Ms": 1.667,
+      "medianOverheadMs": 0.358
+    }
+  ],
+  "notes": "Median/p95 per mutation incl. serialize + fsync (json: temp+fsync+rename+dir fsync; sqlite: WAL synchronous=FULL upsert). Local disk in this environment; absolute numbers move with the filesystem, overhead ratio is the point."
+}
